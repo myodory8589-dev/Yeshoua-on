@@ -134,3 +134,50 @@ test('연결 테스트: 공공데이터포털 형식 성공/오류/권한/키 �
     assert.strictEqual((await call('u1', 'POST', '/legacy/test', { url: `${b}/ok` })).status, 403); // 관리자만
   } finally { delete process.env.TEST_FAKE_KEY; fake.close(); }
 });
+
+// ---- 전체 경로: Node 앱 → http 어댑터(query 방식) → Apps Script 웹앱(Code.gs, 로컬 모의 실행) → 시트(가상 데이터)
+test('Apps Script 연계 서버 연동: 가상 데이터와 공공데이터 가상 소스가 공통 API로 조회된다', async () => {
+  const { loadGas } = require('./gas-harness');
+  const g = loadGas();
+  g.ctx.setup();
+  g.ctx.syncAll(); // 가상 공공데이터 소스 → support 시트
+
+  // 웹앱 흉내: 쿼리스트링을 doGet 의 e.parameter 로 넘긴다
+  const bridge = require('node:http').createServer((req, res) => {
+    const u = new URL(req.url, 'http://x');
+    const out = g.ctx.doGet({ parameter: Object.fromEntries(u.searchParams) });
+    res.setHeader('Content-Type', 'application/json'); res.end(out.text);
+  });
+  await new Promise((r) => bridge.listen(0, '127.0.0.1', r));
+  const saved = { m: process.env.LEGACY_MODE, b: process.env.LEGACY_BASE_URL, s: process.env.LEGACY_STYLE, t: process.env.LEGACY_TOKEN };
+  try {
+    process.env.LEGACY_MODE = 'http';
+    process.env.LEGACY_BASE_URL = `http://127.0.0.1:${bridge.address().port}/exec`;
+    process.env.LEGACY_STYLE = 'query';
+    process.env.LEGACY_TOKEN = g.props.API_TOKEN;
+
+    const meta = (await call('u1', 'GET', '/legacy')).data;
+    assert.strictEqual(meta.mode, 'http');
+
+    const list = (await call('u1', 'GET', '/legacy/support')).data;
+    assert.strictEqual(list.source, 'http');
+    assert.strictEqual(list.total, 6); // 가상 3 + 공공데이터(가상 소스) 3
+    assert.ok(list.items.some((i) => i.id === 'PD-WLF00001' && i.date === '2026-12-01'));
+
+    assert.strictEqual((await call('u1', 'GET', '/legacy/support?q=재수립')).data.total, 1);
+    assert.strictEqual((await call('u1', 'GET', '/legacy/support/V-SP-002')).data.item.status, '완료');
+    assert.strictEqual((await call('u1', 'GET', '/legacy/support/NOPE')).status, 404);
+    assert.strictEqual((await call('u1', 'GET', '/legacy/hr')).status, 403); // 이쪽 권한 검사는 그대로 적용
+
+    // 토큰이 틀리면 오류로 처리되고, 오류 메시지에 토큰이 담기지 않는다
+    process.env.LEGACY_TOKEN = 'wrong-token';
+    const bad = await call('u1', 'GET', '/legacy/support');
+    assert.strictEqual(bad.status, 502);
+    assert.ok(!JSON.stringify(bad.data).includes('wrong-token'));
+  } finally {
+    for (const [k, v] of [['LEGACY_MODE', saved.m], ['LEGACY_BASE_URL', saved.b], ['LEGACY_STYLE', saved.s], ['LEGACY_TOKEN', saved.t]]) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+    bridge.close();
+  }
+});

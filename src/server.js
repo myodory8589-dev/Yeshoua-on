@@ -55,6 +55,9 @@ function dashboard(user) {
   };
 }
 
+// 기존 앱(연계 서버) 쪽 오류는 502 로 알린다. 메시지는 legacy.js 에서 주소·토큰을 뺀 것만 온다.
+const upstream = (e) => { throw new HttpError(502, e.message); };
+
 async function route(req, res, url) {
   const p = url.pathname;
   const m = req.method;
@@ -111,11 +114,11 @@ async function route(req, res, url) {
     if (!legacy.apps()[app]) throw new HttpError(404, '등록되지 않은 앱입니다.');
     if (!perm.canUseApp(user, app)) throw new HttpError(403, `${legacy.apps()[app].name} 앱 접근 권한이 없습니다.`);
     if (id) {
-      const item = await legacy.get(app, id);
+      const item = await legacy.get(app, id).catch(upstream);
       if (!item) throw new HttpError(404, '레코드를 찾을 수 없습니다.');
       return send(res, 200, { app, source: legacy.mode(), item });
     }
-    const items = await legacy.list(app, url.searchParams.get('q') || '');
+    const items = await legacy.list(app, url.searchParams.get('q') || '').catch(upstream);
     return send(res, 200, { app, source: legacy.mode(), total: items.length, items });
   }
 

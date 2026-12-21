@@ -20,26 +20,60 @@ const virtualAdapter = {
   },
 };
 
-// 추후 연결용: 기존 앱의 읽기 전용 엔드포인트를 호출하고 공통 형태로 변환한다.
-// 각 앱의 응답 구조에 맞춰 mapRecord 만 수정하면 된다.
+// 연결 설정: 환경변수가 있으면 데이터 파일(config)보다 우선한다. (토큰은 환경변수로만 받는다)
+//   LEGACY_MODE=http  LEGACY_BASE_URL=<주소>  LEGACY_STYLE=rest|query  LEGACY_TOKEN=<토큰>
+const cfg = () => {
+  const c = db.get().config;
+  return {
+    mode: process.env.LEGACY_MODE || c.legacyMode,
+    base: process.env.LEGACY_BASE_URL || c.legacyBaseUrl,
+    style: process.env.LEGACY_STYLE || c.legacyStyle || 'rest',
+    token: process.env.LEGACY_TOKEN || '',
+  };
+};
+
+// 추후 연결용: 기존 앱(또는 연계 서버)의 읽기 전용 엔드포인트를 호출하고 공통 형태로 변환한다.
+//  - rest  : {base}/{앱}?q=…  /  {base}/{앱}/{id}
+//  - query : Google Apps Script 웹앱용. {base}?app={앱}&q=…&token=…  /  …&id={id}  (apps-script/ 폴더 참고)
 const httpAdapter = {
   mapRecord(r) {
     return { id: String(r.id), title: r.title || r.name || '', status: r.status || '', owner: r.owner || '', date: r.date || '', fields: r.fields || {} };
   },
-  async list(app, q) {
-    const base = db.get().config.legacyBaseUrl;
-    if (!base) throw new Error('legacyBaseUrl 이 설정되지 않았습니다.');
-    const res = await fetch(`${base}/${app}?q=${encodeURIComponent(q || '')}`);
+  async call(app, { q, id } = {}) {
+    const c = cfg();
+    if (!c.base) throw new Error('연동 주소(LEGACY_BASE_URL)가 설정되지 않았습니다.');
+    let url;
+    if (c.style === 'query') {
+      if (!c.token) throw new Error('연동 토큰(LEGACY_TOKEN)이 설정되지 않았습니다.');
+      const u = new URL(c.base);
+      u.searchParams.set('app', app);
+      if (q) u.searchParams.set('q', q);
+      if (id) u.searchParams.set('id', id);
+      u.searchParams.set('token', c.token);
+      url = u.toString();
+    } else {
+      url = id ? `${c.base}/${app}/${encodeURIComponent(id)}` : `${c.base}/${app}?q=${encodeURIComponent(q || '')}`;
+    }
+    let res;
+    try { res = await fetch(url, { signal: AbortSignal.timeout(10000), redirect: 'follow' }); }
+    catch (e) { throw new Error(e.name === 'TimeoutError' ? '기존 앱 응답 시간 초과(10초)' : '기존 앱 연결 실패'); } // 주소·토큰이 담긴 원문 오류는 숨긴다
+    if (res.status === 404 && id) return null;
     if (!res.ok) throw new Error(`기존 앱 응답 오류: ${res.status}`);
-    return (await res.json()).map(this.mapRecord);
+    const body = await res.json();
+    if (body && body.ok === false) { // Apps Script 는 오류도 HTTP 200 으로 주므로 본문으로 판단한다
+      if (body.status === 404 && id) return null;
+      throw new Error(`기존 앱 오류(${body.status || '?'}): ${body.error || '알 수 없음'}`);
+    }
+    return body;
+  },
+  async list(app, q) {
+    const body = await this.call(app, { q });
+    return (Array.isArray(body) ? body : body.items || []).map(this.mapRecord);
   },
   async get(app, id) {
-    const base = db.get().config.legacyBaseUrl;
-    if (!base) throw new Error('legacyBaseUrl 이 설정되지 않았습니다.');
-    const res = await fetch(`${base}/${app}/${encodeURIComponent(id)}`);
-    if (res.status === 404) return null;
-    if (!res.ok) throw new Error(`기존 앱 응답 오류: ${res.status}`);
-    return this.mapRecord(await res.json());
+    const body = await this.call(app, { id });
+    if (!body) return null;
+    return this.mapRecord(body.item || body);
   },
 };
 
@@ -139,12 +173,12 @@ async function connectionTest(cfg) {
 }
 
 const adapters = { virtual: virtualAdapter, http: httpAdapter };
-const current = () => adapters[db.get().config.legacyMode] || virtualAdapter;
+const current = () => adapters[cfg().mode] || virtualAdapter;
 
 module.exports = {
   apps: () => db.get().legacyMeta,
   list: (app, q) => current().list(app, q),
   get: (app, id) => current().get(app, id),
-  mode: () => db.get().config.legacyMode,
+  mode: () => (adapters[cfg().mode] ? cfg().mode : 'virtual'),
   connectionTest,
 };
