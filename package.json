@@ -1,0 +1,12 @@
+{
+  "name": "yeshoua-on",
+  "version": "0.1.0",
+  "description": "통합 전자결재·대시보드 시스템 (기존 기관 업무 앱은 변경하지 않고 공통 API로 추후 연동)",
+  "private": true,
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "engines": { "node": ">=18" }
+}
