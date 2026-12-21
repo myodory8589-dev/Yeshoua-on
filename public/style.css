@@ -36,3 +36,6 @@ label.f { display:block; margin:12px 0 4px; font-size:13px; color:var(--mute); }
 .modal > div { background:#fff; border-radius:14px; padding:22px; max-width:640px; width:100%; max-height:90vh; overflow:auto; }
 #toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#27272a; color:#fff; padding:10px 18px; border-radius:10px; font-size:14px; opacity:0; pointer-events:none; transition:opacity .2s; }
 #toast.show { opacity:1; } #toast.err { background:var(--bad); }
+
+#ct label { display:block; font-size:13px; color:var(--mute); } #ct input { margin-top:4px; padding:7px 9px; border:1px solid var(--line); border-radius:8px; font:inherit; }
+#ct pre { background:var(--soft); padding:10px; border-radius:8px; overflow:auto; }

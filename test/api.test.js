@@ -93,3 +93,44 @@ test('대시보드 집계', async () => {
   assert.strictEqual(d.stats.waitingForMe, 1); // DOC-0003
   assert.ok(d.apps.length === 6);
 });
+
+// ---- 외부 API 연결 테스트 (공공데이터포털 응답 형식을 흉내 낸 가짜 서버)
+test('연결 테스트: 공공데이터포털 형식 성공/오류/권한/키 보호', async () => {
+  const seen = [];
+  const fake = require('node:http').createServer((req, res) => {
+    const u = new URL(req.url, 'http://x');
+    seen.push(u.search);
+    res.setHeader('Content-Type', 'application/json');
+    if (u.pathname === '/ok') {
+      return res.end(JSON.stringify({ response: { header: { resultCode: '00', resultMsg: 'NORMAL SERVICE.' }, body: { totalCount: 1, items: { item: { servId: 'W1', servNm: '복지서비스', lastModYmd: '20261201' } } } } }));
+    }
+    if (u.pathname === '/bad') {
+      return res.end(JSON.stringify({ response: { header: { resultCode: '30', resultMsg: 'SERVICE KEY IS NOT REGISTERED ERROR.' } } }));
+    }
+    if (u.pathname === '/xml') { res.setHeader('Content-Type', 'text/xml'); return res.end('<response></response>'); }
+    res.statusCode = 500; res.end('{}');
+  });
+  await new Promise((r) => fake.listen(0, '127.0.0.1', r));
+  const b = `http://127.0.0.1:${fake.address().port}`;
+  process.env.TEST_FAKE_KEY = 'SECRET%2Bkey';
+  try {
+    const ok = (await call('u4', 'POST', '/legacy/test', { url: `${b}/ok`, params: 'pageNo=1&_type=json', keyEnv: 'TEST_FAKE_KEY', map: { id: 'servId', title: 'servNm', date: 'lastModYmd' } })).data;
+    assert.strictEqual(ok.ok, true);
+    assert.strictEqual(ok.sampleMapped.title, '복지서비스'); // 1건이 객체로 와도 배열로 처리
+    assert.strictEqual(ok.sampleMapped.id, 'W1');
+    assert.ok(seen[0].includes('serviceKey=SECRET%2Bkey')); // 이미 인코딩된 키는 이중 인코딩하지 않음
+    assert.ok(!JSON.stringify(ok).includes('SECRET')); // 응답에 키가 노출되지 않음
+
+    const bad = (await call('u4', 'POST', '/legacy/test', { url: `${b}/bad` })).data;
+    assert.strictEqual(bad.ok, false); // HTTP 200 이어도 resultCode 오류면 실패
+    assert.ok(bad.steps.some((s) => s.name === '결과 코드' && !s.ok));
+
+    const xml = (await call('u4', 'POST', '/legacy/test', { url: `${b}/xml` })).data;
+    assert.strictEqual(xml.ok, false);
+    assert.ok(xml.steps.some((s) => /_type=json/.test(s.detail)));
+
+    assert.strictEqual((await call('u4', 'POST', '/legacy/test', { url: `${b}/ok`, keyEnv: 'NOT_SET_VAR' })).data.ok, false);
+    assert.strictEqual((await call('u4', 'POST', '/legacy/test', { url: 'ftp://x' })).data.ok, false);
+    assert.strictEqual((await call('u1', 'POST', '/legacy/test', { url: `${b}/ok` })).status, 403); // 관리자만
+  } finally { delete process.env.TEST_FAKE_KEY; fake.close(); }
+});

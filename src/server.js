@@ -100,6 +100,11 @@ async function route(req, res, url) {
     const apps = Object.entries(legacy.apps()).map(([key, meta]) => ({ key, ...meta, allowed: perm.canUseApp(user, key) }));
     return send(res, 200, { mode: legacy.mode(), apps });
   }
+  if (p === '/api/legacy/test' && m === 'POST') {
+    // 서버가 임의 주소를 호출하므로 관리자(가상 DB 관리 권한)만 허용
+    if (!perm.has(user, 'db.manage')) throw new HttpError(403, '연결 테스트는 관리자만 실행할 수 있습니다.');
+    return send(res, 200, await legacy.connectionTest(await readBody(req)));
+  }
   mm = p.match(/^\/api\/legacy\/(\w+)(?:\/([\w-]+))?$/);
   if (mm && m === 'GET') {
     const [, app, id] = mm;

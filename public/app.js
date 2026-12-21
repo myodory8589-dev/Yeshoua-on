@@ -182,12 +182,47 @@ async function legacy() {
     <div class="card soft"><b>기존 앱 연동용 공통 API</b><div class="muted">현재 연결 방식: ${lg.mode === 'virtual' ? '가상 데이터로 연결 테스트 중' : esc(lg.mode)} · 기존 앱은 변경하지 않고 공통 형태로만 조회합니다.</div></div>
     <div class="flow">⇅</div>
     <div class="row" style="margin-bottom:14px">${lg.apps.map((a) => `<button class="btn ${a.key === cur ? 'primary' : ''}" data-app="${esc(a.key)}" ${a.allowed ? '' : 'disabled title="접근 권한 없음"'}>${esc(a.name)}</button>`).join('')}</div>
-    <div class="card" id="lg-body"></div>`;
+    <div class="card" id="lg-body"></div>
+    ${me.role.perms.includes('db.manage') ? connTestPanel() : ''}`;
   $('#view').querySelectorAll('[data-app]').forEach((b) => (b.onclick = () => { legacyFocus = { app: b.dataset.app }; show(); }));
+  if (me.role.perms.includes('db.manage')) bindConnTest();
   if (!cur) return ($('#lg-body').innerHTML = '<p class="empty">접근 가능한 앱이 없습니다.</p>');
   const r = await api('/legacy/' + cur);
   $('#lg-body').innerHTML = `<p class="muted">GET /api/legacy/${esc(cur)} → ${r.total}건 (source: ${esc(r.source)})</p><table><thead><tr><th>ID</th><th>제목</th><th>상태</th><th>담당</th><th>일자</th><th>상세</th></tr></thead><tbody>${r.items.map((i) =>
     `<tr ${i.id === focusId ? 'style="background:#eff6ff"' : ''}><td>${esc(i.id)}</td><td>${esc(i.title)}</td><td><span class="badge">${esc(i.status)}</span></td><td>${esc(i.owner)}</td><td>${esc(i.date)}</td><td class="muted">${Object.entries(i.fields).map(([k, v]) => `${esc(k)}: ${esc(v)}`).join(' · ')}</td></tr>`).join('')}</tbody></table>`;
+}
+
+// ---------- 연결 테스트 (외부 REST API, 예: 공공데이터포털) ----------
+function connTestPanel() {
+  return `<h2>외부 API 연결 테스트</h2><div class="card" id="ct">
+    <p class="muted">공공데이터포털 등 외부 REST API가 연결 가능한지 확인합니다. 인증키는 입력하지 않고, 서버 환경변수 이름만 지정합니다.</p>
+    <div class="grid g2">
+      <label>API 주소<input id="ct-url" placeholder="https://apis.data.go.kr/.../getList" style="width:100%"></label>
+      <label>추가 파라미터<input id="ct-params" value="pageNo=1&numOfRows=5&_type=json" style="width:100%"></label>
+      <label>인증키 환경변수 이름 <span class="muted">(없으면 비워둠)</span><input id="ct-env" value="DATA_GO_KR_KEY" style="width:100%"></label>
+      <label>키 파라미터 이름<input id="ct-kp" value="serviceKey" style="width:100%"></label>
+      <label>목록 경로<input id="ct-path" value="response.body.items.item" style="width:100%"></label>
+      <label>필드 매핑 <span class="muted">(title=필드명, 쉼표 구분)</span><input id="ct-map" placeholder="id=servId,title=servNm,date=lastModYmd" style="width:100%"></label>
+    </div>
+    <div class="row" style="margin-top:12px"><button class="btn primary" id="ct-run">연결 테스트</button></div>
+    <div id="ct-out" style="margin-top:12px"></div></div>`;
+}
+function bindConnTest() {
+  $('#ct-run').onclick = async () => {
+    const out = $('#ct-out'); const btn = $('#ct-run');
+    const map = {};
+    $('#ct-map').value.split(',').map((s) => s.trim()).filter(Boolean).forEach((p) => { const [k, v] = p.split('='); if (k && v) map[k.trim()] = v.trim(); });
+    btn.disabled = true; out.innerHTML = '<p class="muted">호출 중…</p>';
+    try {
+      const r = await api('/legacy/test', { method: 'POST', body: { url: $('#ct-url').value.trim(), params: $('#ct-params').value.trim(), keyEnv: $('#ct-env').value.trim(), keyParam: $('#ct-kp').value.trim(), itemsPath: $('#ct-path').value.trim(), map } });
+      out.innerHTML = `<p><span class="badge ${r.ok ? 'approved' : 'rejected'}">${r.ok ? '연결 성공' : '연결 실패'}</span>${r.ms != null ? ` <span class="muted">${r.ms}ms · 총 ${esc(r.total ?? '-')}건</span>` : ''}</p>
+        <table><tbody>${r.steps.map((s) => `<tr><td>${s.ok ? '✅' : '❌'}</td><td>${esc(s.name)}</td><td class="muted">${esc(s.detail)}</td></tr>`).join('')}</tbody></table>
+        ${r.fieldNames && r.fieldNames.length ? `<p class="muted">응답 필드: ${r.fieldNames.map(esc).join(', ')}</p>` : ''}
+        ${r.sampleMapped ? `<p><b>공통 형태로 변환한 첫 건</b></p><pre>${esc(JSON.stringify(r.sampleMapped, null, 2))}</pre>` : ''}
+        ${r.preview ? `<p class="muted">응답 일부: ${esc(r.preview)}</p>` : ''}`;
+    } catch (e) { out.innerHTML = `<p class="empty">${esc(e.message)}</p>`; }
+    btn.disabled = false;
+  };
 }
 
 // ---------- 사용자 권한관리 ----------
