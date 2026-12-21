@@ -39,3 +39,15 @@ label.f { display:block; margin:12px 0 4px; font-size:13px; color:var(--mute); }
 
 #ct label { display:block; font-size:13px; color:var(--mute); } #ct input { margin-top:4px; padding:7px 9px; border:1px solid var(--line); border-radius:8px; font:inherit; }
 #ct pre { background:var(--soft); padding:10px; border-radius:8px; overflow:auto; }
+
+/* 대시보드: 왼쪽 앱 목록 + 오른쪽 내용 */
+.split { display:grid; grid-template-columns:260px 1fr; gap:14px; align-items:start; }
+.applist { display:flex; flex-direction:column; gap:6px; }
+.appitem { display:flex; justify-content:space-between; align-items:center; gap:10px; width:100%; text-align:left; font:inherit; color:inherit; padding:11px 14px; border:1px solid var(--line); border-left:3px solid transparent; border-radius:10px; background:#fff; cursor:pointer; }
+.appitem small { display:block; color:var(--mute); font-size:12px; margin-top:2px; }
+.appitem em { font-style:normal; font-size:13px; color:var(--mute); background:var(--soft); border-radius:999px; padding:1px 9px; }
+.appitem:hover { border-color:var(--accent); }
+.appitem.on { background:#eff6ff; border-color:#bfdbfe; border-left-color:var(--accent); }
+.appitem.on em { background:#dbeafe; color:var(--accent); }
+.appdetail { min-height:120px; }
+@media (max-width:760px){ .split { grid-template-columns:1fr; } .applist { flex-direction:row; overflow-x:auto; } .appitem { min-width:170px; } }

@@ -108,10 +108,30 @@ async function dashboard() {
     <h2>내가 결재할 문서</h2><div class="card">${docTable(d.waitingForMe, '결재 대기 문서가 없습니다.')}</div>
     <h2>최근 문서</h2><div class="card">${docTable(d.recent)}</div>
     <h2>기존 기관 업무 앱 <span class="muted">(연결 방식: ${d.legacyMode === 'virtual' ? '가상 데이터' : esc(d.legacyMode)})</span></h2>
-    <div class="grid g3">${d.apps.map((a) => `<div class="card soft click" data-app="${esc(a.key)}"><b>${esc(a.name)}</b><div class="muted">${esc(a.desc)}</div><div style="margin-top:8px">${a.count}건</div></div>`).join('') || '<p class="empty">접근 가능한 앱이 없습니다.</p>'}</div>`;
+    ${d.apps.length ? `<div class="split">
+      <div class="applist" role="tablist" aria-label="기존 기관 업무 앱">${d.apps.map((a) => `<button type="button" role="tab" class="appitem" data-app="${esc(a.key)}"><span><b>${esc(a.name)}</b><small>${esc(a.desc)}</small></span><em>${a.count}</em></button>`).join('')}</div>
+      <div class="card appdetail" id="app-detail"></div></div>` : '<p class="empty">접근 가능한 앱이 없습니다.</p>'}`;
   bindDocRows();
-  $('#view').querySelectorAll('[data-app]').forEach((c) => (c.onclick = () => { legacyFocus = { app: c.dataset.app }; tab = 'legacy'; show(); }));
+  if (!d.apps.length) return;
+  const pick = async (key) => {
+    dashApp = key;
+    $('#view').querySelectorAll('.appitem').forEach((b) => { const on = b.dataset.app === key; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+    const meta = d.apps.find((a) => a.key === key);
+    const box = $('#app-detail');
+    box.innerHTML = '<p class="muted">불러오는 중…</p>';
+    try {
+      const r = await api('/legacy/' + key);
+      if (dashApp !== key) return; // 그 사이 다른 앱을 눌렀으면 무시
+      box.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:8px"><div><b>${esc(meta.name)}</b> <span class="muted">${esc(meta.desc)} · ${r.total}건</span></div><button type="button" class="btn" id="app-more">연동 화면에서 보기 →</button></div>
+        ${r.items.length ? `<table><thead><tr><th>ID</th><th>제목</th><th>상태</th><th>담당</th><th>일자</th></tr></thead><tbody>${r.items.map((i) => `<tr class="click" data-id="${esc(i.id)}"><td>${esc(i.id)}</td><td>${esc(i.title)}</td><td><span class="badge">${esc(i.status)}</span></td><td>${esc(i.owner)}</td><td>${esc(i.date)}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">데이터가 없습니다.</p>'}`;
+      $('#app-more').onclick = () => { legacyFocus = { app: key }; tab = 'legacy'; show(); };
+      box.querySelectorAll('tr[data-id]').forEach((tr) => (tr.onclick = () => { legacyFocus = { app: key, id: tr.dataset.id }; tab = 'legacy'; show(); }));
+    } catch (e) { if (dashApp === key) box.innerHTML = `<p class="empty">${esc(e.message)}</p>`; }
+  };
+  $('#view').querySelectorAll('.appitem').forEach((b) => (b.onclick = () => pick(b.dataset.app)));
+  pick(d.apps.some((a) => a.key === dashApp) ? dashApp : d.apps[0].key);
 }
+let dashApp = null;
 
 // ---------- 기안 및 문서 작성 ----------
 async function compose() {
