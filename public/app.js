@@ -54,8 +54,12 @@ async function show() {
 }
 
 // ---------- 공통 렌더 ----------
-function docTable(docs, empty = '문서가 없습니다.') {
+function docTable(docs, empty = '문서가 없습니다.', compact = false) {
   if (!docs.length) return `<p class="empty">${empty}</p>`;
+  if (compact) {
+    return `<table class="compact"><thead><tr><th>제목</th><th>기안자</th><th>상태</th><th>현재 결재자</th></tr></thead><tbody>${docs.map((d) =>
+      `<tr class="click" data-doc="${esc(d.id)}"><td>${esc(d.title)}<div class="muted">${esc(d.id)} · ${fmt(d.createdAt)}</div></td><td>${esc(d.authorName)}</td><td>${badge(d.status)}</td><td>${esc(d.currentApproverName || '-')}</td></tr>`).join('')}</tbody></table>`;
+  }
   return `<table><thead><tr><th>문서번호</th><th>제목</th><th>기안자</th><th>상태</th><th>현재 결재자</th><th>기안일</th></tr></thead><tbody>${docs.map((d) =>
     `<tr class="click" data-doc="${esc(d.id)}"><td>${esc(d.id)}</td><td>${esc(d.title)}</td><td>${esc(d.authorName)}</td><td>${badge(d.status)}</td><td>${esc(d.currentApproverName || '-')}</td><td>${fmt(d.createdAt)}</td></tr>`).join('')}</tbody></table>`;
 }
@@ -103,14 +107,20 @@ async function dashboard() {
   const d = await api('/dashboard');
   const s = d.stats;
   const stat = (n, l) => `<div class="card stat"><b>${n}</b><span>${l}</span></div>`;
-  $('#view').innerHTML = `
-    <div class="grid g4">${stat(s.waitingForMe, '내가 결재할 문서')}${stat(s.myPending, '내 결재 진행중')}${stat(s.myDrafts, '임시저장')}${stat(s.myApproved, '내 승인 완료')}</div>
-    <h2>내가 결재할 문서</h2><div class="card">${docTable(d.waitingForMe, '결재 대기 문서가 없습니다.')}</div>
-    <h2>최근 문서</h2><div class="card">${docTable(d.recent)}</div>
-    <h2>기존 기관 업무 앱 <span class="muted">(연결 방식: ${d.legacyMode === 'virtual' ? '가상 데이터' : esc(d.legacyMode)})</span></h2>
-    ${d.apps.length ? `<div class="split">
-      <div class="applist" role="tablist" aria-label="기존 기관 업무 앱">${d.apps.map((a) => `<button type="button" role="tab" class="appitem" data-app="${esc(a.key)}"><span><b>${esc(a.name)}</b><small>${esc(a.desc)}</small></span><em>${a.count}</em></button>`).join('')}</div>
-      <div class="card appdetail" id="app-detail"></div></div>` : '<p class="empty">접근 가능한 앱이 없습니다.</p>'}`;
+  const mode = d.legacyMode === 'virtual' ? '가상 데이터' : esc(d.legacyMode);
+  $('#view').innerHTML = `<div class="dash">
+    <aside class="card sidebar">
+      <div class="sb-title">기존 기관 업무 앱<small>연결 방식: ${mode}</small></div>
+      ${d.apps.length ? `<div class="applist" role="tablist" aria-label="기존 기관 업무 앱">${d.apps.map((a) => `<button type="button" role="tab" class="appitem" data-app="${esc(a.key)}"><span><b>${esc(a.name)}</b><small>${esc(a.desc)}</small></span><em>${a.count}</em></button>`).join('')}</div>` : '<p class="empty">접근 가능한 앱이 없습니다.</p>'}
+    </aside>
+    <div class="dashmain">
+      <div class="grid g4 compact">${stat(s.waitingForMe, '내가 결재할 문서')}${stat(s.myPending, '내 결재 진행중')}${stat(s.myDrafts, '임시저장')}${stat(s.myApproved, '내 승인 완료')}</div>
+      <div class="grid g2 docs">
+        <div class="card"><h3>내가 결재할 문서</h3>${docTable(d.waitingForMe, '결재 대기 문서가 없습니다.', true)}</div>
+        <div class="card"><h3>최근 문서</h3>${docTable(d.recent, undefined, true)}</div>
+      </div>
+      ${d.apps.length ? '<div class="card appdetail" id="app-detail"></div>' : ''}
+    </div></div>`;
   bindDocRows();
   if (!d.apps.length) return;
   const pick = async (key) => {
@@ -122,8 +132,8 @@ async function dashboard() {
     try {
       const r = await api('/legacy/' + key);
       if (dashApp !== key) return; // 그 사이 다른 앱을 눌렀으면 무시
-      box.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:8px"><div><b>${esc(meta.name)}</b> <span class="muted">${esc(meta.desc)} · ${r.total}건</span></div><button type="button" class="btn" id="app-more">연동 화면에서 보기 →</button></div>
-        ${r.items.length ? `<table><thead><tr><th>ID</th><th>제목</th><th>상태</th><th>담당</th><th>일자</th></tr></thead><tbody>${r.items.map((i) => `<tr class="click" data-id="${esc(i.id)}"><td>${esc(i.id)}</td><td>${esc(i.title)}</td><td><span class="badge">${esc(i.status)}</span></td><td>${esc(i.owner)}</td><td>${esc(i.date)}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">데이터가 없습니다.</p>'}`;
+      box.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:6px"><div><b>${esc(meta.name)}</b> <span class="muted">${esc(meta.desc)} · ${r.total}건</span></div><button type="button" class="btn" id="app-more">연동 화면에서 보기 →</button></div>
+        ${r.items.length ? `<table class="compact"><thead><tr><th>ID</th><th>제목</th><th>상태</th><th>담당</th><th>일자</th></tr></thead><tbody>${r.items.map((i) => `<tr class="click" data-id="${esc(i.id)}"><td>${esc(i.id)}</td><td>${esc(i.title)}</td><td><span class="badge">${esc(i.status)}</span></td><td>${esc(i.owner)}</td><td>${esc(i.date)}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">데이터가 없습니다.</p>'}`;
       $('#app-more').onclick = () => { legacyFocus = { app: key }; tab = 'legacy'; show(); };
       box.querySelectorAll('tr[data-id]').forEach((tr) => (tr.onclick = () => { legacyFocus = { app: key, id: tr.dataset.id }; tab = 'legacy'; show(); }));
     } catch (e) { if (dashApp === key) box.innerHTML = `<p class="empty">${esc(e.message)}</p>`; }
